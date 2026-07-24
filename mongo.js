@@ -1,24 +1,24 @@
-const mongoose=require("mongoose")
+const mongoose = require("mongoose");
 
-mongoose.connect("mongodb://127.0.0.1:27017/DevChatApp")
-.then(()=>{
-    console.log('mongoose connected');
+mongoose.connect(process.env.MONGO_URI)
+.then(() => {
+    console.log("MongoDB Connected");
 })
-.catch((e)=>{
-    console.log('failed');
-})
+.catch((err) => {
+    console.error("MongoDB Connection Error:", err);
+});
 
-const logInSchema=new mongoose.Schema({
-    name:{
-        type:String,
-        required:true
+const logInSchema = new mongoose.Schema({
+    name: {
+        type: String,
+        required: true
     },
-    password:{
-        type:String,
-        required:true
+    password: {
+        type: String,
+        required: true
     }
-})
+});
 
-const LogInCollection=new mongoose.model('DevChat',logInSchema)
+const LogInCollection = mongoose.model("DevChat", logInSchema);
 
-module.exports=LogInCollection
+module.exports = LogInCollection;
