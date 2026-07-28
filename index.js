@@ -1,89 +1,158 @@
-const express = require('express')
-const bp = require('body-parser')
-const app = express()
-const http = require('http').createServer(app)
-const path = require('path')
-const LogInCollection = require("./mongo")
-const port = 3000
-const mongoose = require('mongoose')
-// const { error } = require('console')
-user="Log In Karlo"
+const express = require("express");
+const bodyParser = require("body-parser");
+const dotenv = require("dotenv");
+const helmet = require("helmet");
+const cors = require("cors");
+const compression = require("compression");
+const morgan = require("morgan");
+const rateLimit = require("express-rate-limit");
+const path = require("path");
+const http = require("http");
 
+dotenv.config();
 
-app.use(bp.urlencoded({extended: true}))
-app.use(bp.json())
-app.use(express.static(path.join(__dirname, 'public')))
+const app = express();
+const server = http.createServer(app);
 
+const io = require("socket.io")(server);
 
-const tempelatePath = path.join(__dirname, 'templates')
-app.set('view engine', 'hbs')
+const LogInCollection = require("./mongo");
+
+const PORT = process.env.PORT || 3000;
+
+let user = "Log In Karlo";
+
+// ==================== Middleware ====================
+
+app.use(helmet());
+app.use(cors());
+app.use(compression());
+app.use(morgan("dev"));
+
+const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100
+});
+
+app.use(limiter);
+
+app.use(bodyParser.urlencoded({ extended: true }));
+app.use(bodyParser.json());
+
+app.use(express.static(path.join(__dirname, "public")));
+
+app.set("view engine", "hbs");
 app.set("views", path.join(__dirname, "templates"));
 
-const io = require('socket.io')(http)
+// ==================== Routes ====================
 
-app.get('/',(req,res)=>{
-    res.render('index')
-})
-app.get('/signup', (req, res) => {
-    res.render('signup')
-})
+app.get("/", (req, res) => {
+    res.render("index");
+});
 
-app.post('/signup', async (req, res) => {
-    
-    const data = {
-        name: req.body.name,
-        password: req.body.password
-    }
-    try{
-        await LogInCollection.insertMany([data])
-        res.status(201).render("index")
-    }
-    catch(e){
-        res.render("errorPage")
-    }
-})
+app.get("/signup", (req, res) => {
+    res.render("signup");
+});
 
-app.post('/', async (req, res) => {
+app.post("/signup", async (req, res) => {
 
     try {
-        const check = await LogInCollection.findOne({ name: req.body.name })
 
-        if (check.password === req.body.password) {
-            res.status(201).render("chat")
-            user = req.body.name
-            console.log("Password Matches",`${user}`)
+        const existingUser = await LogInCollection.findOne({
+            name: req.body.name
+        });
+
+        if (existingUser) {
+            return res.render("errorPage");
         }
 
-        else {
-            res.render("errorPage")
+        await LogInCollection.create({
+            name: req.body.name,
+            password: req.body.password
+        });
 
-        }
-    } 
-    
-    catch (e) {
-        res.render("errorPage")
-        console.log(e)
+        res.status(201).render("index");
+
+    } catch (err) {
+
+        console.error(err);
+
+        res.status(500).render("errorPage");
+
     }
 
+});
 
-})
+app.post("/", async (req, res) => {
 
+    try {
 
-//end
+        const check = await LogInCollection.findOne({
+            name: req.body.name
+        });
 
-app.get('/chat', (req, res) => {
-    res.send(user)
-})
+        if (!check) {
 
+            return res.render("errorPage");
 
-io.on('connection', (socket) => {
-    console.log('Connected...')
-    socket.emit('name', user)
-    socket.on('message', (msg) => {
-        socket.broadcast.emit('message', msg)
-    })
-})
+        }
 
-http.listen(port, () => {
-  console.log(`Example app listening on port http://localhost:${port}`)
-})
+        if (check.password === req.body.password) {
+
+            user = check.name;
+
+            console.log(`${user} logged in`);
+
+            return res.status(200).render("chat");
+
+        }
+
+        res.render("errorPage");
+
+    }
+
+    catch (err) {
+
+        console.error(err);
+
+        res.status(500).render("errorPage");
+
+    }
+
+});
+
+app.get("/chat", (req, res) => {
+
+    res.send(user);
+
+});
+
+// ==================== Socket ====================
+
+io.on("connection", (socket) => {
+
+    console.log("User Connected");
+
+    socket.emit("name", user);
+
+    socket.on("message", (msg) => {
+
+        socket.broadcast.emit("message", msg);
+
+    });
+
+    socket.on("disconnect", () => {
+
+        console.log("User Disconnected");
+
+    });
+
+});
+
+// ==================== Server ====================
+
+server.listen(PORT, () => {
+
+    console.log(`Server running on port ${PORT}`);
+
+});
